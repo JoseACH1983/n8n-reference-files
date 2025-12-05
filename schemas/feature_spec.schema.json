@@ -1,0 +1,212 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://example.com/schemas/feature_spec.schema.json",
+  "title": "FeatureSpec",
+  "description": "Schema for feature specifications in the auto-build pipeline",
+  "type": "object",
+  "required": [
+    "featureId",
+    "title",
+    "description",
+    "type",
+    "priority",
+    "affectedModules",
+    "allowedFiles",
+    "forbiddenFiles",
+    "acceptanceCriteria"
+  ],
+  "properties": {
+    "featureId": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "description": "Unique identifier in kebab-case",
+      "examples": ["user-authentication", "dashboard-widget", "api-rate-limiting"]
+    },
+    "title": {
+      "type": "string",
+      "minLength": 5,
+      "maxLength": 100,
+      "description": "Human-readable title for the feature"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 2000,
+      "description": "Detailed description of what the feature should do"
+    },
+    "type": {
+      "type": "string",
+      "enum": ["feature", "bugfix", "refactor", "enhancement", "hotfix", "chore"],
+      "description": "Type of change"
+    },
+    "priority": {
+      "type": "string",
+      "enum": ["critical", "high", "medium", "low"],
+      "description": "Priority level"
+    },
+    "affectedModules": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z]+(-[a-z]+)*$"
+      },
+      "minItems": 1,
+      "uniqueItems": true,
+      "description": "List of modules that will be affected",
+      "examples": [["authentication", "ui-core", "database"]]
+    },
+    "allowedFiles": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Files that may be created or modified",
+      "examples": [["src/components/features/auth/LoginForm.tsx", "src/hooks/useAuth.ts"]]
+    },
+    "forbiddenFiles": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Files that must NOT be modified",
+      "default": [
+        ".env",
+        ".env.local",
+        "package.json",
+        "automation/testing/test_seed_config.json"
+      ]
+    },
+    "acceptanceCriteria": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 10
+      },
+      "minItems": 1,
+      "description": "Testable criteria that define completion"
+    },
+    "testRequirements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["type", "description"],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["unit", "integration", "e2e"]
+          },
+          "description": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          }
+        }
+      },
+      "description": "Tests that must be written"
+    },
+    "migrations": {
+      "type": "object",
+      "properties": {
+        "required": {
+          "type": "boolean",
+          "default": false
+        },
+        "description": {
+          "type": ["string", "null"]
+        },
+        "tables": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "operations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["create", "alter", "drop", "index"]
+          }
+        }
+      },
+      "description": "Database migration requirements"
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "dev": {
+            "type": "boolean",
+            "default": false
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "description": "New npm packages required"
+    },
+    "estimatedComplexity": {
+      "type": "string",
+      "enum": ["trivial", "simple", "moderate", "complex", "very-complex"],
+      "description": "Estimated implementation complexity"
+    },
+    "blockedBy": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+      },
+      "description": "Feature IDs that must be completed first"
+    },
+    "securityConsiderations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Security aspects to consider"
+    },
+    "performanceConsiderations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Performance aspects to consider"
+    },
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "requestedBy": {
+          "type": "string"
+        },
+        "requestedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "assignedTo": {
+          "type": "string"
+        },
+        "dueDate": {
+          "type": "string",
+          "format": "date"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "description": "Additional metadata"
+    }
+  },
+  "additionalProperties": false
+}

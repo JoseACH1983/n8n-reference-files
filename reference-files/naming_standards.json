@@ -1,0 +1,179 @@
+{
+  "$schema": "./schemas/naming_standards.schema.json",
+  "version": "1.0.0",
+  "generatedAt": "2024-01-01T00:00:00.000Z",
+  "standards": {
+    "files": {
+      "components": {
+        "pattern": "PascalCase",
+        "extension": ".tsx",
+        "examples": ["Button.tsx", "UserProfile.tsx", "LoginForm.tsx"],
+        "antiPatterns": ["button.tsx", "user_profile.tsx", "login-form.tsx"]
+      },
+      "hooks": {
+        "pattern": "camelCase with 'use' prefix",
+        "extension": ".ts",
+        "examples": ["useAuth.ts", "useLocalStorage.ts", "useFetchData.ts"],
+        "antiPatterns": ["UseAuth.ts", "auth-hook.ts", "use_auth.ts"]
+      },
+      "utilities": {
+        "pattern": "camelCase",
+        "extension": ".ts",
+        "examples": ["formatDate.ts", "validateEmail.ts", "parseResponse.ts"],
+        "antiPatterns": ["FormatDate.ts", "format_date.ts", "format-date.ts"]
+      },
+      "types": {
+        "pattern": "PascalCase",
+        "extension": ".ts",
+        "examples": ["User.ts", "ApiResponse.ts", "FormFields.ts"],
+        "antiPatterns": ["user.ts", "api_response.ts"]
+      },
+      "constants": {
+        "pattern": "SCREAMING_SNAKE_CASE",
+        "extension": ".ts",
+        "examples": ["API_ENDPOINTS.ts", "ERROR_CODES.ts"],
+        "antiPatterns": ["apiEndpoints.ts", "error-codes.ts"]
+      },
+      "pages": {
+        "pattern": "kebab-case",
+        "extension": ".tsx",
+        "examples": ["index.tsx", "user-profile.tsx", "settings-general.tsx"],
+        "antiPatterns": ["UserProfile.tsx", "settings_general.tsx"]
+      },
+      "tests": {
+        "pattern": "Match source file + .test or .spec suffix",
+        "extension": ".test.ts or .spec.ts",
+        "examples": ["Button.test.tsx", "useAuth.spec.ts", "formatDate.test.ts"],
+        "antiPatterns": ["buttonTest.tsx", "test-button.tsx"]
+      },
+      "migrations": {
+        "pattern": "timestamp_description",
+        "extension": ".ts",
+        "examples": ["20240101120000_create_users_table.ts", "20240115090000_add_email_index.ts"],
+        "antiPatterns": ["create_users.ts", "1_users.ts"]
+      }
+    },
+    "code": {
+      "variables": {
+        "pattern": "camelCase",
+        "examples": ["userName", "isLoading", "fetchData"],
+        "antiPatterns": ["user_name", "UserName", "ISLOADING"]
+      },
+      "constants": {
+        "pattern": "SCREAMING_SNAKE_CASE",
+        "examples": ["MAX_RETRIES", "API_BASE_URL", "DEFAULT_TIMEOUT"],
+        "antiPatterns": ["maxRetries", "api_base_url"]
+      },
+      "functions": {
+        "pattern": "camelCase, verb prefix for actions",
+        "examples": ["getUserById", "validateInput", "formatCurrency", "handleSubmit"],
+        "antiPatterns": ["get_user_by_id", "GetUserById", "userGet"]
+      },
+      "classes": {
+        "pattern": "PascalCase",
+        "examples": ["UserService", "DatabaseConnection", "AuthProvider"],
+        "antiPatterns": ["userService", "database_connection"]
+      },
+      "interfaces": {
+        "pattern": "PascalCase, no 'I' prefix",
+        "examples": ["User", "ApiResponse", "FormConfig"],
+        "antiPatterns": ["IUser", "user", "api_response"]
+      },
+      "types": {
+        "pattern": "PascalCase",
+        "examples": ["UserId", "ButtonVariant", "ThemeMode"],
+        "antiPatterns": ["userId", "button_variant"]
+      },
+      "enums": {
+        "pattern": "PascalCase for name, SCREAMING_SNAKE_CASE for values",
+        "examples": ["enum Status { ACTIVE, INACTIVE, PENDING }"],
+        "antiPatterns": ["enum status { active, inactive }"]
+      },
+      "reactComponents": {
+        "pattern": "PascalCase",
+        "examples": ["UserProfile", "LoginButton", "DataTable"],
+        "antiPatterns": ["userProfile", "login_button"]
+      },
+      "eventHandlers": {
+        "pattern": "camelCase with 'handle' or 'on' prefix",
+        "examples": ["handleClick", "onSubmit", "handleInputChange"],
+        "antiPatterns": ["click_handler", "ClickHandler"]
+      },
+      "booleans": {
+        "pattern": "camelCase with 'is', 'has', 'should', 'can' prefix",
+        "examples": ["isLoading", "hasPermission", "shouldUpdate", "canEdit"],
+        "antiPatterns": ["loading", "permission", "update"]
+      }
+    },
+    "api": {
+      "endpoints": {
+        "pattern": "kebab-case, plural nouns for collections",
+        "examples": ["/api/users", "/api/user-profiles", "/api/auth/login"],
+        "antiPatterns": ["/api/getUsers", "/api/user_profiles", "/api/User"]
+      },
+      "queryParams": {
+        "pattern": "camelCase",
+        "examples": ["?pageSize=10", "?sortOrder=asc", "?includeDeleted=true"],
+        "antiPatterns": ["?page_size=10", "?sort-order=asc"]
+      },
+      "requestBody": {
+        "pattern": "camelCase for JSON keys",
+        "examples": ["{ \"firstName\": \"John\", \"lastName\": \"Doe\" }"],
+        "antiPatterns": ["{ \"first_name\": \"John\" }"]
+      }
+    },
+    "database": {
+      "tables": {
+        "pattern": "snake_case, plural",
+        "examples": ["users", "user_profiles", "order_items"],
+        "antiPatterns": ["User", "userProfiles", "order-items"]
+      },
+      "columns": {
+        "pattern": "snake_case",
+        "examples": ["created_at", "user_id", "is_active"],
+        "antiPatterns": ["createdAt", "userId", "IsActive"]
+      },
+      "indexes": {
+        "pattern": "idx_table_column(s)",
+        "examples": ["idx_users_email", "idx_orders_user_id_created_at"],
+        "antiPatterns": ["email_index", "UserEmailIdx"]
+      },
+      "foreignKeys": {
+        "pattern": "fk_table_referenced_table",
+        "examples": ["fk_orders_users", "fk_order_items_products"],
+        "antiPatterns": ["orders_user_fk", "FK_Orders_Users"]
+      }
+    },
+    "git": {
+      "branches": {
+        "pattern": "type/description-in-kebab-case",
+        "examples": ["feature/user-authentication", "bugfix/login-redirect", "hotfix/critical-security-patch"],
+        "antiPatterns": ["userAuth", "feature_user_auth", "Feature/UserAuth"]
+      },
+      "commits": {
+        "pattern": "type(scope): description",
+        "examples": ["feat(auth): add login functionality", "fix(ui): correct button alignment", "docs: update README"],
+        "antiPatterns": ["Added login", "fixed bug", "WIP"]
+      }
+    }
+  },
+  "lintRules": {
+    "enforceFileNaming": true,
+    "enforceCodeNaming": true,
+    "enforceApiNaming": true,
+    "autoFix": false,
+    "severity": "error"
+  },
+  "exceptions": [
+    {
+      "path": "src/components/ui/*",
+      "rule": "Allow single-word PascalCase without suffix",
+      "reason": "Base UI components are simple nouns"
+    },
+    {
+      "path": "database/migrations/*",
+      "rule": "Timestamp prefix required",
+      "reason": "Migrations must be ordered chronologically"
+    }
+  ]
+}

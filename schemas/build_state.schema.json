@@ -1,0 +1,320 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://example.com/schemas/build_state.schema.json",
+  "title": "BuildState",
+  "description": "Schema for tracking build pipeline state",
+  "type": "object",
+  "required": [
+    "runId",
+    "status",
+    "startedAt"
+  ],
+  "properties": {
+    "runId": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}",
+      "description": "Unique run identifier (ISO timestamp with dashes)"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "initializing",
+        "seeding",
+        "validating",
+        "generating",
+        "building",
+        "guarding",
+        "patching",
+        "merging",
+        "regenerating",
+        "success",
+        "failed",
+        "aborted"
+      ],
+      "description": "Current pipeline status"
+    },
+    "startedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Pipeline start timestamp"
+    },
+    "completedAt": {
+      "type": ["string", "null"],
+      "format": "date-time",
+      "description": "Pipeline completion timestamp"
+    },
+    "featureRequest": {
+      "type": "string",
+      "description": "Original natural language feature request"
+    },
+    "featureSpec": {
+      "$ref": "feature_spec.schema.json",
+      "description": "Generated feature specification"
+    },
+    "megaPrompt": {
+      "type": "string",
+      "description": "Generated MegaPromptV3 content"
+    },
+    "megaPromptGeneratedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "replitResponse": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["success", "failed", "timeout", "unknown"]
+        },
+        "executionId": {
+          "type": ["string", "null"]
+        },
+        "diff": {
+          "type": ["string", "null"],
+          "description": "Git diff of changes"
+        },
+        "logs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "modifiedFiles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "completedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "guards": {
+      "type": "object",
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "status"],
+            "properties": {
+              "name": {
+                "type": "string",
+                "enum": ["lint", "typecheck", "tests", "authSmoke", "security", "namingLinter"]
+              },
+              "status": {
+                "type": "string",
+                "enum": ["passed", "failed", "warning", "skipped"]
+              },
+              "output": {
+                "type": "string"
+              },
+              "duration": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "allPassed": {
+          "type": "boolean"
+        },
+        "failedChecks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "executedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "error": {
+          "type": "string"
+        },
+        "rawOutput": {
+          "type": "string"
+        }
+      }
+    },
+    "patchLoopCount": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0,
+      "description": "Number of patch iterations completed"
+    },
+    "maxPatchLoops": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 5,
+      "description": "Maximum allowed patch iterations"
+    },
+    "currentPatch": {
+      "type": ["object", "null"],
+      "$ref": "#/definitions/PatchSpec"
+    },
+    "critiques": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["iteration", "patchSpec", "generatedAt"],
+        "properties": {
+          "iteration": {
+            "type": "integer"
+          },
+          "patchSpec": {
+            "$ref": "#/definitions/PatchSpec"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    },
+    "patches": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["iteration", "appliedAt"],
+        "properties": {
+          "iteration": {
+            "type": "integer"
+          },
+          "patchSpec": {
+            "$ref": "#/definitions/PatchSpec"
+          },
+          "result": {
+            "type": "string"
+          },
+          "appliedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["stage", "message"],
+        "properties": {
+          "stage": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "details": {
+            "type": ["object", "string", "null"]
+          },
+          "rawContent": {
+            "type": "string"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    },
+    "abortReason": {
+      "type": "string",
+      "description": "Reason for pipeline abort if status is failed/aborted"
+    },
+    "regeneratedFiles": {
+      "type": "object",
+      "properties": {
+        "fileTree": {
+          "type": "object"
+        },
+        "fileRelationships": {
+          "type": "object"
+        },
+        "pitfallsUpdate": {
+          "type": ["object", "null"]
+        }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "properties": {
+        "totalDuration": {
+          "type": "number",
+          "description": "Total pipeline duration in milliseconds"
+        },
+        "llmCalls": {
+          "type": "integer"
+        },
+        "replitCalls": {
+          "type": "integer"
+        },
+        "guardExecutions": {
+          "type": "integer"
+        }
+      }
+    }
+  },
+  "definitions": {
+    "PatchSpec": {
+      "type": "object",
+      "required": ["patchId", "severity", "diagnosis", "targetFiles", "fixes"],
+      "properties": {
+        "patchId": {
+          "type": "string"
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["critical", "high", "medium", "low"]
+        },
+        "diagnosis": {
+          "type": "string",
+          "description": "Root cause analysis"
+        },
+        "targetFiles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "fixes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["file", "action", "description"],
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "enum": ["modify", "create", "delete"]
+              },
+              "description": {
+                "type": "string"
+              },
+              "codeSnippet": {
+                "type": "string"
+              },
+              "lineNumber": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "testFixes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "estimatedImpact": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "additionalProperties": false
+}

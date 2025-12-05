@@ -1,0 +1,136 @@
+{
+  "$schema": "./schemas/file_relationships.schema.json",
+  "version": "1.0.0",
+  "generatedAt": "2024-01-01T00:00:00.000Z",
+  "generator": "n8n-reference-doc-manager",
+  "modules": [
+    {
+      "name": "authentication",
+      "description": "User authentication and authorization",
+      "entryPoints": [
+        "src/lib/api/auth.ts",
+        "server/routes/auth.ts"
+      ],
+      "files": [
+        "src/lib/api/auth.ts",
+        "src/hooks/useAuth.ts",
+        "src/components/features/auth/LoginForm.tsx",
+        "src/components/features/auth/RegisterForm.tsx",
+        "src/components/features/auth/AuthProvider.tsx",
+        "server/routes/auth.ts",
+        "server/middleware/authMiddleware.ts",
+        "server/services/authService.ts"
+      ],
+      "dependencies": ["database", "validation"],
+      "exports": ["useAuth", "AuthProvider", "login", "logout", "register"]
+    },
+    {
+      "name": "database",
+      "description": "Database connection and models",
+      "entryPoints": [
+        "server/models/index.ts",
+        "database/migrations/index.ts"
+      ],
+      "files": [
+        "server/models/index.ts",
+        "server/models/User.ts",
+        "database/migrations/*.ts",
+        "database/seeds/*.ts"
+      ],
+      "dependencies": [],
+      "exports": ["db", "User", "runMigrations"]
+    },
+    {
+      "name": "validation",
+      "description": "Input validation and schema definitions",
+      "entryPoints": [
+        "src/lib/validators/index.ts"
+      ],
+      "files": [
+        "src/lib/validators/index.ts",
+        "src/lib/validators/userSchemas.ts",
+        "src/lib/validators/commonSchemas.ts"
+      ],
+      "dependencies": [],
+      "exports": ["validateUser", "validateEmail", "commonSchemas"]
+    },
+    {
+      "name": "ui-core",
+      "description": "Base UI component library",
+      "entryPoints": [
+        "src/components/ui/index.ts"
+      ],
+      "files": [
+        "src/components/ui/Button.tsx",
+        "src/components/ui/Input.tsx",
+        "src/components/ui/Card.tsx",
+        "src/components/ui/Modal.tsx",
+        "src/components/ui/Toast.tsx",
+        "src/components/ui/index.ts"
+      ],
+      "dependencies": [],
+      "exports": ["Button", "Input", "Card", "Modal", "Toast"]
+    },
+    {
+      "name": "layout",
+      "description": "Application layout components",
+      "entryPoints": [
+        "src/components/layout/index.ts"
+      ],
+      "files": [
+        "src/components/layout/Header.tsx",
+        "src/components/layout/Footer.tsx",
+        "src/components/layout/Sidebar.tsx",
+        "src/components/layout/MainLayout.tsx",
+        "src/components/layout/index.ts"
+      ],
+      "dependencies": ["ui-core", "authentication"],
+      "exports": ["Header", "Footer", "Sidebar", "MainLayout"]
+    }
+  ],
+  "relationships": [
+    {
+      "from": "src/components/features/auth/LoginForm.tsx",
+      "to": "src/hooks/useAuth.ts",
+      "type": "imports",
+      "description": "LoginForm uses useAuth hook"
+    },
+    {
+      "from": "src/hooks/useAuth.ts",
+      "to": "src/lib/api/auth.ts",
+      "type": "imports",
+      "description": "useAuth calls auth API functions"
+    },
+    {
+      "from": "server/routes/auth.ts",
+      "to": "server/services/authService.ts",
+      "type": "imports",
+      "description": "Auth routes use authService"
+    },
+    {
+      "from": "server/services/authService.ts",
+      "to": "server/models/User.ts",
+      "type": "imports",
+      "description": "authService queries User model"
+    },
+    {
+      "from": "server/routes/auth.ts",
+      "to": "server/middleware/authMiddleware.ts",
+      "type": "uses",
+      "description": "Protected routes use auth middleware"
+    },
+    {
+      "from": "src/components/layout/Header.tsx",
+      "to": "src/hooks/useAuth.ts",
+      "type": "imports",
+      "description": "Header displays auth state"
+    }
+  ],
+  "circularDependencies": [],
+  "orphanedFiles": [],
+  "metadata": {
+    "totalModules": 5,
+    "totalRelationships": 6,
+    "lastAnalyzedAt": "2024-01-01T00:00:00.000Z"
+  }
+}

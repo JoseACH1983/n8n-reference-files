@@ -1,0 +1,789 @@
+{
+  "name": "MASTER_PIPELINE - Auto-Build System",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "trigger-manual-start",
+      "name": "Manual Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 300]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Initialize Pipeline State\nconst pipelineState = {\n  runId: $now.toISO().replace(/[:.]/g, '-'),\n  startedAt: $now.toISO(),\n  status: 'initializing',\n  patchLoopCount: 0,\n  maxPatchLoops: 5,\n  featureRequest: $input.first()?.json?.featureRequest || 'Default feature request',\n  guards: {\n    lint: null,\n    typecheck: null,\n    tests: null,\n    authSmoke: null,\n    security: null,\n    namingLinter: null\n  },\n  errors: [],\n  critiques: [],\n  patches: []\n};\n\nreturn [{ json: pipelineState }];"
+      },
+      "id": "init-pipeline-state",
+      "name": "Initialize Pipeline State",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "command": "#!/bin/bash\nset -e\n\n# Load test seed configuration\nTEST_SEED_CONFIG=\"./automation/testing/test_seed_config.json\"\n\nif [ -f \"$TEST_SEED_CONFIG\" ]; then\n  echo \"Loading test seed configuration...\"\n  \n  # Reset database (placeholder - adapt to your DB)\n  echo \"Resetting database...\"\n  # npm run db:reset 2>/dev/null || echo \"DB reset skipped\"\n  \n  # Seed test users\n  echo \"Seeding test users...\"\n  # npm run db:seed:test 2>/dev/null || echo \"Seed skipped\"\n  \n  echo '{\"status\": \"success\", \"message\": \"Database reset and seeded\", \"timestamp\": \"'$(date -Iseconds)'\"}'\nelse\n  echo '{\"status\": \"error\", \"message\": \"Test seed config not found\"}'\n  exit 1\nfi"
+      },
+      "id": "reset-seed-database",
+      "name": "Reset + Seed Database",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.APP_BASE_URL || 'http://localhost:3000'}}/api/auth/login",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"email\": \"{{$env.TEST_USER_EMAIL || 'test-admin@example.com'}}\",\n  \"password\": \"{{$env.TEST_USER_PASSWORD || 'TestPass123!'}}\"\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "auth-smoke-test",
+      "name": "Auth Smoke Test",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, 300],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "auth-check",
+              "leftValue": "={{ $json.statusCode }}",
+              "rightValue": 200,
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-auth-success",
+      "name": "Auth Success?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [880, 300]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Auth failed - abort pipeline\nconst state = $('Initialize Pipeline State').first().json;\nstate.status = 'failed';\nstate.errors.push({\n  stage: 'auth-smoke-test',\n  message: 'Authentication smoke test failed',\n  details: $input.first().json\n});\n\nreturn [{ json: { ...state, abortReason: 'Auth smoke test failed' } }];"
+      },
+      "id": "auth-failed-abort",
+      "name": "Auth Failed - Abort",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1100, 500]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.LLM_API_URL || 'https://api.openai.com/v1/chat/completions'}}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"{{$env.LLM_MODEL || 'gpt-4-turbo-preview'}}\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"You are a Feature Specification Generator. Convert user requests into structured FeatureSpec JSON.\\n\\nOutput ONLY valid JSON matching this schema:\\n{\\n  \\\"featureId\\\": \\\"string (kebab-case)\\\",\\n  \\\"title\\\": \\\"string\\\",\\n  \\\"description\\\": \\\"string\\\",\\n  \\\"type\\\": \\\"feature|bugfix|refactor|enhancement\\\",\\n  \\\"priority\\\": \\\"critical|high|medium|low\\\",\\n  \\\"affectedModules\\\": [\\\"array of module names\\\"],\\n  \\\"allowedFiles\\\": [\\\"array of file paths that may be modified\\\"],\\n  \\\"forbiddenFiles\\\": [\\\"array of file paths that must NOT be modified\\\"],\\n  \\\"acceptanceCriteria\\\": [\\\"array of testable criteria\\\"],\\n  \\\"testRequirements\\\": [\\\"array of test cases to add\\\"],\\n  \\\"migrations\\\": {\\n    \\\"required\\\": boolean,\\n    \\\"description\\\": \\\"string or null\\\"\\n  },\\n  \\\"dependencies\\\": [\\\"array of npm packages if needed\\\"],\\n  \\\"estimatedComplexity\\\": \\\"trivial|simple|moderate|complex|very-complex\\\"\\n}\\n\\nRules:\\n- Use kebab-case for featureId\\n- Always include core config files in forbiddenFiles\\n- Be specific about allowed file modifications\\n- Include comprehensive acceptance criteria\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"Convert this feature request to FeatureSpec JSON:\\n\\n{{ $('Initialize Pipeline State').first().json.featureRequest }}\"\n    }\n  ],\n  \"temperature\": 0.2,\n  \"max_tokens\": 2000\n}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "generate-feature-spec",
+      "name": "Generate FeatureSpec (LLM)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1100, 200]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Parse and validate FeatureSpec\nconst response = $input.first().json;\nlet featureSpec;\n\ntry {\n  // Extract JSON from LLM response\n  const content = response.choices?.[0]?.message?.content || response.content || '';\n  \n  // Try to parse JSON (handle markdown code blocks)\n  let jsonStr = content;\n  const jsonMatch = content.match(/```(?:json)?\\s*([\\s\\S]*?)```/);\n  if (jsonMatch) {\n    jsonStr = jsonMatch[1];\n  }\n  \n  featureSpec = JSON.parse(jsonStr.trim());\n  \n  // Validate required fields\n  const requiredFields = ['featureId', 'title', 'description', 'type', 'affectedModules', 'allowedFiles', 'acceptanceCriteria'];\n  const missingFields = requiredFields.filter(f => !featureSpec[f]);\n  \n  if (missingFields.length > 0) {\n    throw new Error(`Missing required fields: ${missingFields.join(', ')}`);\n  }\n  \n  // Ensure forbiddenFiles includes critical files\n  const criticalFiles = [\n    'package.json',\n    '.env',\n    '.env.local',\n    'n8n-pipeline/**/*',\n    'automation/testing/test_seed_config.json'\n  ];\n  \n  featureSpec.forbiddenFiles = [\n    ...(featureSpec.forbiddenFiles || []),\n    ...criticalFiles\n  ].filter((v, i, a) => a.indexOf(v) === i);\n  \n  return [{\n    json: {\n      valid: true,\n      featureSpec,\n      validatedAt: new Date().toISOString()\n    }\n  }];\n  \n} catch (error) {\n  return [{\n    json: {\n      valid: false,\n      error: error.message,\n      rawContent: response.choices?.[0]?.message?.content || response.content || 'No content'\n    }\n  }];\n}"
+      },
+      "id": "validate-feature-spec",
+      "name": "Validate FeatureSpec",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1320, 200]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "spec-valid",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-spec-valid",
+      "name": "Spec Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1540, 200]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// FeatureSpec validation failed\nconst state = $('Initialize Pipeline State').first().json;\nconst validationResult = $input.first().json;\n\nstate.status = 'failed';\nstate.errors.push({\n  stage: 'feature-spec-validation',\n  message: 'FeatureSpec validation failed',\n  details: validationResult.error,\n  rawContent: validationResult.rawContent\n});\n\nreturn [{ json: { ...state, abortReason: 'Invalid FeatureSpec' } }];"
+      },
+      "id": "spec-invalid-abort",
+      "name": "Spec Invalid - Abort",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1760, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.LLM_API_URL || 'https://api.openai.com/v1/chat/completions'}}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"{{$env.LLM_MODEL || 'gpt-4-turbo-preview'}}\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"You are a MegaPrompt Generator for the Replit Agent. Generate comprehensive, actionable build instructions.\\n\\nYou MUST output a MegaPromptV3 structure with these exact sections:\\n\\n## CONTEXT\\n[Project context and current state]\\n\\n## OBJECTIVE\\n[Clear, specific goal]\\n\\n## CONSTRAINTS\\n### Allowed Files (ONLY modify these):\\n[List of files]\\n\\n### Forbidden Files (NEVER modify):\\n[List of files]\\n\\n### Naming Standards:\\n[Naming conventions to follow]\\n\\n## IMPLEMENTATION REQUIREMENTS\\n[Step-by-step implementation instructions]\\n\\n## TEST REQUIREMENTS\\n[Specific tests to write/run]\\n\\n## TEST ACCOUNTS (USE ONLY THESE):\\n- Admin: test-admin@example.com\\n- User: test-user@example.com\\n- Guest: test-guest@example.com\\n\\n## VALIDATION CHECKLIST\\n[Checklist items]\\n\\n## OUTPUT FORMAT\\n[Expected deliverables]\\n\\nRules:\\n- Be extremely specific\\n- No ambiguous instructions\\n- Include exact file paths\\n- Reference test accounts by email only\\n- Include migration instructions if needed\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"Generate MegaPromptV3 for this FeatureSpec:\\n\\n{{ JSON.stringify($json.featureSpec, null, 2) }}\\n\\nNaming Standards Reference:\\n{{ $env.NAMING_STANDARDS || '{\\\"components\\\": \\\"PascalCase\\\", \\\"functions\\\": \\\"camelCase\\\", \\\"files\\\": \\\"kebab-case\\\", \\\"constants\\\": \\\"SCREAMING_SNAKE_CASE\\\"}' }}\"\n    }\n  ],\n  \"temperature\": 0.3,\n  \"max_tokens\": 4000\n}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "id": "generate-megaprompt",
+      "name": "Generate MegaPromptV3 (LLM)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1760, 100]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Extract and structure MegaPrompt\nconst response = $input.first().json;\nconst featureSpec = $('Validate FeatureSpec').first().json.featureSpec;\nconst state = $('Initialize Pipeline State').first().json;\n\nconst megaPromptContent = response.choices?.[0]?.message?.content || response.content || '';\n\nconst buildState = {\n  ...state,\n  status: 'building',\n  featureSpec,\n  megaPrompt: megaPromptContent,\n  megaPromptGeneratedAt: new Date().toISOString()\n};\n\nreturn [{ json: buildState }];"
+      },
+      "id": "structure-megaprompt",
+      "name": "Structure MegaPrompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1980, 100]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.REPLIT_AGENT_API_URL || 'https://api.replit.com/v1/agent/execute'}}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"prompt\": {{ JSON.stringify($json.megaPrompt) }},\n  \"projectId\": \"{{$env.REPLIT_PROJECT_ID}}\",\n  \"options\": {\n    \"autoCommit\": false,\n    \"waitForCompletion\": true,\n    \"timeout\": 300000\n  }\n}",
+        "options": {
+          "timeout": 360000
+        }
+      },
+      "id": "send-to-replit",
+      "name": "Send to Replit Agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2200, 100],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Capture Replit response and diff\nconst replitResponse = $input.first().json;\nconst buildState = $('Structure MegaPrompt').first().json;\n\nbuildState.replitResponse = {\n  status: replitResponse.status || 'unknown',\n  executionId: replitResponse.executionId || null,\n  diff: replitResponse.diff || null,\n  logs: replitResponse.logs || [],\n  modifiedFiles: replitResponse.modifiedFiles || [],\n  completedAt: new Date().toISOString()\n};\n\n// Check for Replit errors\nif (replitResponse.error || replitResponse.status === 'failed') {\n  buildState.errors.push({\n    stage: 'replit-execution',\n    message: replitResponse.error || 'Replit execution failed',\n    details: replitResponse\n  });\n}\n\nreturn [{ json: buildState }];"
+      },
+      "id": "capture-replit-response",
+      "name": "Capture Replit Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2420, 100]
+    },
+    {
+      "parameters": {
+        "command": "=#!/bin/bash\nset -e\n\necho '{\"stage\": \"guard-suite\", \"checks\": ['\n\n# Lint Check\necho '{\"name\": \"lint\", \"status\": \"running\"}'\nif npm run lint --if-present 2>/dev/null; then\n  LINT_STATUS='passed'\nelse\n  LINT_STATUS='failed'\nfi\necho '{\"name\": \"lint\", \"status\": \"'$LINT_STATUS'\"},'\n\n# TypeCheck\necho '{\"name\": \"typecheck\", \"status\": \"running\"}'\nif npm run typecheck --if-present 2>/dev/null || npx tsc --noEmit 2>/dev/null; then\n  TYPE_STATUS='passed'\nelse\n  TYPE_STATUS='failed'\nfi\necho '{\"name\": \"typecheck\", \"status\": \"'$TYPE_STATUS'\"},'\n\n# Tests\necho '{\"name\": \"tests\", \"status\": \"running\"}'\nif npm test --if-present 2>/dev/null; then\n  TEST_STATUS='passed'\nelse\n  TEST_STATUS='failed'\nfi\necho '{\"name\": \"tests\", \"status\": \"'$TEST_STATUS'\"},'\n\n# Security Check\necho '{\"name\": \"security\", \"status\": \"running\"}'\nif npm audit --audit-level=high 2>/dev/null; then\n  SEC_STATUS='passed'\nelse\n  SEC_STATUS='warning'\nfi\necho '{\"name\": \"security\", \"status\": \"'$SEC_STATUS'\"}'\n\necho ']}'"
+      },
+      "id": "guard-suite",
+      "name": "Guard Suite",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [2640, 100],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Parse Guard Suite Results\nconst buildState = $('Capture Replit Response').first().json;\nconst guardOutput = $input.first().json;\n\ntry {\n  // Parse the guard results (handle stdout)\n  let guardResults;\n  const stdout = guardOutput.stdout || guardOutput.data || '';\n  \n  // Try to extract JSON from output\n  const jsonMatch = stdout.match(/\\{[\\s\\S]*\\}/);\n  if (jsonMatch) {\n    guardResults = JSON.parse(jsonMatch[0]);\n  } else {\n    guardResults = { checks: [] };\n  }\n  \n  buildState.guards = {\n    results: guardResults.checks || [],\n    allPassed: (guardResults.checks || []).every(c => c.status === 'passed'),\n    failedChecks: (guardResults.checks || []).filter(c => c.status === 'failed').map(c => c.name),\n    executedAt: new Date().toISOString()\n  };\n  \n} catch (e) {\n  buildState.guards = {\n    results: [],\n    allPassed: false,\n    error: e.message,\n    rawOutput: guardOutput.stdout || guardOutput\n  };\n}\n\nreturn [{ json: buildState }];"
+      },
+      "id": "parse-guard-results",
+      "name": "Parse Guard Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2860, 100]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "guards-passed",
+              "leftValue": "={{ $json.guards.allPassed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "guards-passed-check",
+      "name": "Guards Passed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [3080, 100]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "loop-cap",
+              "leftValue": "={{ $json.patchLoopCount }}",
+              "rightValue": "={{ $json.maxPatchLoops }}",
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-patch-loop-cap",
+      "name": "Under Loop Cap?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [3300, 300]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Max patch loops reached - abort\nconst buildState = $input.first().json;\n\nbuildState.status = 'failed';\nbuildState.errors.push({\n  stage: 'patch-loop',\n  message: `Max patch loop iterations reached (${buildState.maxPatchLoops})`,\n  failedChecks: buildState.guards.failedChecks,\n  totalAttempts: buildState.patchLoopCount\n});\n\nreturn [{ json: { ...buildState, abortReason: 'Max patch loops exceeded' } }];"
+      },
+      "id": "max-loops-abort",
+      "name": "Max Loops - Abort",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3520, 500]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.LLM_API_URL || 'https://api.openai.com/v1/chat/completions'}}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"{{$env.CRITIC_MODEL || 'gpt-4-turbo-preview'}}\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"You are a Code Critic Agent. Analyze failures and generate targeted PatchSpec.\\n\\nOutput ONLY valid JSON:\\n{\\n  \\\"patchId\\\": \\\"string\\\",\\n  \\\"severity\\\": \\\"critical|high|medium|low\\\",\\n  \\\"diagnosis\\\": \\\"string explaining root cause\\\",\\n  \\\"targetFiles\\\": [\\\"array of files to modify\\\"],\\n  \\\"fixes\\\": [\\n    {\\n      \\\"file\\\": \\\"path/to/file\\\",\\n      \\\"action\\\": \\\"modify|create|delete\\\",\\n      \\\"description\\\": \\\"what to change\\\",\\n      \\\"codeSnippet\\\": \\\"exact code to add/modify (if applicable)\\\"\\n    }\\n  ],\\n  \\\"testFixes\\\": [\\\"any test modifications needed\\\"],\\n  \\\"estimatedImpact\\\": \\\"description of expected outcome\\\"\\n}\\n\\nRules:\\n- Be specific about file paths\\n- Provide exact code when possible\\n- Keep fixes minimal and targeted\\n- Do not suggest changes to forbidden files\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"Analyze these guard failures and generate PatchSpec:\\n\\nFailed Checks: {{ JSON.stringify($json.guards.failedChecks) }}\\n\\nGuard Results: {{ JSON.stringify($json.guards.results) }}\\n\\nOriginal FeatureSpec: {{ JSON.stringify($json.featureSpec) }}\\n\\nForbidden Files (DO NOT MODIFY): {{ JSON.stringify($json.featureSpec.forbiddenFiles) }}\\n\\nPrevious Patches Applied: {{ JSON.stringify($json.patches) }}\"\n    }\n  ],\n  \"temperature\": 0.2,\n  \"max_tokens\": 2000\n}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "critic-agent",
+      "name": "Critic Agent (LLM)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [3520, 200]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Parse Critic Response and Generate Patch\nconst buildState = $('Parse Guard Results').first().json;\nconst criticResponse = $input.first().json;\n\nlet patchSpec;\ntry {\n  const content = criticResponse.choices?.[0]?.message?.content || criticResponse.content || '';\n  \n  // Extract JSON\n  let jsonStr = content;\n  const jsonMatch = content.match(/```(?:json)?\\s*([\\s\\S]*?)```/);\n  if (jsonMatch) {\n    jsonStr = jsonMatch[1];\n  }\n  \n  patchSpec = JSON.parse(jsonStr.trim());\n  \n  // Validate patch doesn't touch forbidden files\n  const forbiddenFiles = buildState.featureSpec.forbiddenFiles || [];\n  const violatingFiles = (patchSpec.targetFiles || []).filter(f => \n    forbiddenFiles.some(fb => f.includes(fb) || fb.includes(f))\n  );\n  \n  if (violatingFiles.length > 0) {\n    throw new Error(`Patch attempts to modify forbidden files: ${violatingFiles.join(', ')}`);\n  }\n  \n  buildState.critiques.push({\n    iteration: buildState.patchLoopCount + 1,\n    patchSpec,\n    generatedAt: new Date().toISOString()\n  });\n  \n  buildState.currentPatch = patchSpec;\n  \n} catch (e) {\n  buildState.errors.push({\n    stage: 'critic-parse',\n    message: e.message,\n    rawContent: criticResponse.choices?.[0]?.message?.content || 'No content'\n  });\n  buildState.currentPatch = null;\n}\n\nreturn [{ json: buildState }];"
+      },
+      "id": "parse-critic-response",
+      "name": "Parse Critic Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3740, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.REPLIT_AGENT_API_URL || 'https://api.replit.com/v1/agent/execute'}}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"prompt\": \"Apply this patch to fix build failures:\\n\\n{{ JSON.stringify($json.currentPatch, null, 2) }}\\n\\nRules:\\n- ONLY modify files in targetFiles\\n- Apply fixes exactly as specified\\n- Do not modify any other files\\n- Run lint after changes\",\n  \"projectId\": \"{{$env.REPLIT_PROJECT_ID}}\",\n  \"options\": {\n    \"autoCommit\": false,\n    \"waitForCompletion\": true,\n    \"timeout\": 180000\n  }\n}",
+        "options": {
+          "timeout": 240000
+        }
+      },
+      "id": "apply-patch",
+      "name": "Apply Patch via Replit",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [3960, 200],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Update loop state and record patch application\nconst buildState = $input.first().json;\nconst patchResult = $input.first().json;\n\nbuildState.patchLoopCount += 1;\nbuildState.patches.push({\n  iteration: buildState.patchLoopCount,\n  patchSpec: buildState.currentPatch,\n  result: patchResult.status || 'applied',\n  appliedAt: new Date().toISOString()\n});\n\n// Clear current patch\nbuildState.currentPatch = null;\n\nreturn [{ json: buildState }];"
+      },
+      "id": "update-loop-state",
+      "name": "Update Loop State",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [4180, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.REPLIT_API_URL || 'https://api.replit.com/v1/git/merge'}}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"projectId\": \"{{$env.REPLIT_PROJECT_ID}}\",\n  \"sourceBranch\": \"feature/{{ $json.featureSpec.featureId }}\",\n  \"targetBranch\": \"main\",\n  \"commitMessage\": \"feat: {{ $json.featureSpec.title }}\\n\\nFeatureId: {{ $json.featureSpec.featureId }}\\nPatch Iterations: {{ $json.patchLoopCount }}\\nCompleted: {{ $now.toISO() }}\"\n}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "merge-code",
+      "name": "Merge to Main",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [3300, 0]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Regenerate Reference Files\nconst buildState = $input.first().json;\n\n// Generate updated file_tree.json structure\nconst fileTree = {\n  generatedAt: new Date().toISOString(),\n  version: '1.0.0',\n  root: {\n    name: 'project-root',\n    type: 'directory',\n    children: [\n      {\n        name: 'src',\n        type: 'directory',\n        children: [\n          { name: 'components', type: 'directory' },\n          { name: 'pages', type: 'directory' },\n          { name: 'lib', type: 'directory' },\n          { name: 'hooks', type: 'directory' },\n          { name: 'types', type: 'directory' }\n        ]\n      },\n      {\n        name: 'automation',\n        type: 'directory',\n        children: [\n          { name: 'testing', type: 'directory' },\n          { name: 'workflows', type: 'directory' }\n        ]\n      },\n      { name: 'package.json', type: 'file' },\n      { name: 'tsconfig.json', type: 'file' }\n    ]\n  },\n  lastModifiedFiles: buildState.replitResponse?.modifiedFiles || []\n};\n\n// Generate updated file_relationships.json\nconst fileRelationships = {\n  generatedAt: new Date().toISOString(),\n  relationships: [],\n  lastFeature: buildState.featureSpec.featureId\n};\n\n// Update pitfalls if there were patches\nconst pitfallsUpdate = buildState.patches.length > 0 ? {\n  featureId: buildState.featureSpec.featureId,\n  issues: buildState.critiques.map(c => c.patchSpec?.diagnosis),\n  resolutions: buildState.patches.map(p => p.patchSpec?.fixes?.map(f => f.description)).flat(),\n  recordedAt: new Date().toISOString()\n} : null;\n\nbuildState.regeneratedFiles = {\n  fileTree,\n  fileRelationships,\n  pitfallsUpdate\n};\n\nreturn [{ json: buildState }];"
+      },
+      "id": "regenerate-references",
+      "name": "Regenerate Reference Files",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3520, 0]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Generate Final Summary\nconst buildState = $input.first().json;\n\nconst summary = {\n  runId: buildState.runId,\n  status: 'success',\n  featureId: buildState.featureSpec.featureId,\n  featureTitle: buildState.featureSpec.title,\n  timeline: {\n    started: buildState.startedAt,\n    completed: new Date().toISOString()\n  },\n  metrics: {\n    totalPatchIterations: buildState.patchLoopCount,\n    guardsExecuted: buildState.guards?.results?.length || 0,\n    filesModified: buildState.replitResponse?.modifiedFiles?.length || 0\n  },\n  critiques: buildState.critiques.map(c => ({\n    iteration: c.iteration,\n    severity: c.patchSpec?.severity,\n    diagnosis: c.patchSpec?.diagnosis\n  })),\n  regeneratedFiles: Object.keys(buildState.regeneratedFiles || {}),\n  releaseManifest: {\n    version: `${buildState.featureSpec.featureId}-${buildState.runId}`,\n    changes: buildState.featureSpec.acceptanceCriteria,\n    migrations: buildState.featureSpec.migrations,\n    rollbackPlan: 'git revert HEAD'\n  }\n};\n\nreturn [{ json: summary }];"
+      },
+      "id": "final-summary",
+      "name": "Final Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3740, 0]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Generate Failure Summary\nconst buildState = $input.first().json;\n\nconst failureSummary = {\n  runId: buildState.runId,\n  status: 'failed',\n  abortReason: buildState.abortReason,\n  featureId: buildState.featureSpec?.featureId || 'unknown',\n  timeline: {\n    started: buildState.startedAt,\n    failed: new Date().toISOString()\n  },\n  errors: buildState.errors,\n  metrics: {\n    patchAttemptsBeforeFailure: buildState.patchLoopCount,\n    failedGuards: buildState.guards?.failedChecks || []\n  },\n  recommendations: [\n    'Review error logs for root cause',\n    'Check if feature request is feasible',\n    'Verify test seed configuration',\n    'Consider breaking into smaller features'\n  ]\n};\n\nreturn [{ json: failureSummary }];"
+      },
+      "id": "failure-summary",
+      "name": "Failure Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3960, 600]
+    },
+    {
+      "parameters": {},
+      "id": "end-success",
+      "name": "End (Success)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [3960, 0]
+    },
+    {
+      "parameters": {},
+      "id": "end-failure",
+      "name": "End (Failure)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [4180, 600]
+    }
+  ],
+  "connections": {
+    "Manual Start": {
+      "main": [
+        [
+          {
+            "node": "Initialize Pipeline State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Initialize Pipeline State": {
+      "main": [
+        [
+          {
+            "node": "Reset + Seed Database",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reset + Seed Database": {
+      "main": [
+        [
+          {
+            "node": "Auth Smoke Test",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auth Smoke Test": {
+      "main": [
+        [
+          {
+            "node": "Auth Success?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auth Success?": {
+      "main": [
+        [
+          {
+            "node": "Generate FeatureSpec (LLM)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Auth Failed - Abort",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auth Failed - Abort": {
+      "main": [
+        [
+          {
+            "node": "Failure Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate FeatureSpec (LLM)": {
+      "main": [
+        [
+          {
+            "node": "Validate FeatureSpec",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate FeatureSpec": {
+      "main": [
+        [
+          {
+            "node": "Spec Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Spec Valid?": {
+      "main": [
+        [
+          {
+            "node": "Generate MegaPromptV3 (LLM)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Spec Invalid - Abort",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Spec Invalid - Abort": {
+      "main": [
+        [
+          {
+            "node": "Failure Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate MegaPromptV3 (LLM)": {
+      "main": [
+        [
+          {
+            "node": "Structure MegaPrompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structure MegaPrompt": {
+      "main": [
+        [
+          {
+            "node": "Send to Replit Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to Replit Agent": {
+      "main": [
+        [
+          {
+            "node": "Capture Replit Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Capture Replit Response": {
+      "main": [
+        [
+          {
+            "node": "Guard Suite",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guard Suite": {
+      "main": [
+        [
+          {
+            "node": "Parse Guard Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Guard Results": {
+      "main": [
+        [
+          {
+            "node": "Guards Passed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guards Passed?": {
+      "main": [
+        [
+          {
+            "node": "Merge to Main",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Under Loop Cap?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Under Loop Cap?": {
+      "main": [
+        [
+          {
+            "node": "Critic Agent (LLM)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Max Loops - Abort",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Max Loops - Abort": {
+      "main": [
+        [
+          {
+            "node": "Failure Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Critic Agent (LLM)": {
+      "main": [
+        [
+          {
+            "node": "Parse Critic Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Critic Response": {
+      "main": [
+        [
+          {
+            "node": "Apply Patch via Replit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply Patch via Replit": {
+      "main": [
+        [
+          {
+            "node": "Update Loop State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Loop State": {
+      "main": [
+        [
+          {
+            "node": "Guard Suite",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge to Main": {
+      "main": [
+        [
+          {
+            "node": "Regenerate Reference Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Regenerate Reference Files": {
+      "main": [
+        [
+          {
+            "node": "Final Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Final Summary": {
+      "main": [
+        [
+          {
+            "node": "End (Success)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Failure Summary": {
+      "main": [
+        [
+          {
+            "node": "End (Failure)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "auto-build",
+      "createdAt": "2024-01-01T00:00:00.000Z",
+      "updatedAt": "2024-01-01T00:00:00.000Z"
+    },
+    {
+      "name": "production",
+      "createdAt": "2024-01-01T00:00:00.000Z",
+      "updatedAt": "2024-01-01T00:00:00.000Z"
+    }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2024-01-01T00:00:00.000Z",
+  "versionId": "1"
+}

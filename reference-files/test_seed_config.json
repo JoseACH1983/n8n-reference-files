@@ -1,0 +1,217 @@
+{
+  "$schema": "./schemas/test_seed_config.schema.json",
+  "version": "1.0.0",
+  "generatedAt": "2024-01-01T00:00:00.000Z",
+  "description": "Test user accounts for automated testing. THESE ARE THE ONLY ACCOUNTS TO USE IN TESTS.",
+  "important": "NEVER use production credentials. NEVER create additional test users without updating this file.",
+  "users": [
+    {
+      "id": "test-admin-001",
+      "uuid": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "email": "test-admin@example.com",
+      "username": "testadmin",
+      "displayName": "Test Admin User",
+      "role": "admin",
+      "permissions": ["*"],
+      "password": {
+        "envVar": "TEST_ADMIN_PASSWORD",
+        "fallback": "TestAdminPass123!",
+        "note": "Use envVar in CI, fallback for local dev only"
+      },
+      "metadata": {
+        "createdFor": "Admin functionality testing",
+        "canDelete": false,
+        "canModify": false
+      }
+    },
+    {
+      "id": "test-user-001",
+      "uuid": "b2c3d4e5-f6a7-8901-bcde-f23456789012",
+      "email": "test-user@example.com",
+      "username": "testuser",
+      "displayName": "Test Regular User",
+      "role": "user",
+      "permissions": ["read", "write:own"],
+      "password": {
+        "envVar": "TEST_USER_PASSWORD",
+        "fallback": "TestUserPass123!",
+        "note": "Use envVar in CI, fallback for local dev only"
+      },
+      "metadata": {
+        "createdFor": "Standard user flow testing",
+        "canDelete": false,
+        "canModify": false
+      }
+    },
+    {
+      "id": "test-guest-001",
+      "uuid": "c3d4e5f6-a7b8-9012-cdef-345678901234",
+      "email": "test-guest@example.com",
+      "username": "testguest",
+      "displayName": "Test Guest User",
+      "role": "guest",
+      "permissions": ["read"],
+      "password": {
+        "envVar": "TEST_GUEST_PASSWORD",
+        "fallback": "TestGuestPass123!",
+        "note": "Use envVar in CI, fallback for local dev only"
+      },
+      "metadata": {
+        "createdFor": "Limited access testing",
+        "canDelete": false,
+        "canModify": false
+      }
+    },
+    {
+      "id": "test-disabled-001",
+      "uuid": "d4e5f6a7-b8c9-0123-defa-456789012345",
+      "email": "test-disabled@example.com",
+      "username": "testdisabled",
+      "displayName": "Test Disabled User",
+      "role": "user",
+      "permissions": [],
+      "isActive": false,
+      "password": {
+        "envVar": "TEST_DISABLED_PASSWORD",
+        "fallback": "TestDisabledPass123!",
+        "note": "Use envVar in CI, fallback for local dev only"
+      },
+      "metadata": {
+        "createdFor": "Testing disabled account behavior",
+        "canDelete": false,
+        "canModify": false
+      }
+    }
+  ],
+  "seedCommands": {
+    "reset": "npm run db:reset",
+    "seedTestUsers": "npm run db:seed:test",
+    "seedAll": "npm run db:seed",
+    "migrateAndSeed": "npm run db:migrate && npm run db:seed:test",
+    "truncate": "npm run db:truncate"
+  },
+  "authSmokeTest": {
+    "description": "Validates auth system is working before running tests",
+    "steps": [
+      {
+        "name": "Login Admin",
+        "method": "POST",
+        "endpoint": "/api/auth/login",
+        "body": {
+          "email": "test-admin@example.com",
+          "password": "${TEST_ADMIN_PASSWORD}"
+        },
+        "expectedStatus": 200,
+        "validateResponse": {
+          "hasToken": true,
+          "userRole": "admin"
+        }
+      },
+      {
+        "name": "Login Regular User",
+        "method": "POST",
+        "endpoint": "/api/auth/login",
+        "body": {
+          "email": "test-user@example.com",
+          "password": "${TEST_USER_PASSWORD}"
+        },
+        "expectedStatus": 200,
+        "validateResponse": {
+          "hasToken": true,
+          "userRole": "user"
+        }
+      },
+      {
+        "name": "Verify Admin Token",
+        "method": "GET",
+        "endpoint": "/api/auth/me",
+        "headers": {
+          "Authorization": "Bearer ${ADMIN_TOKEN}"
+        },
+        "expectedStatus": 200,
+        "validateResponse": {
+          "email": "test-admin@example.com"
+        }
+      },
+      {
+        "name": "Test Invalid Credentials",
+        "method": "POST",
+        "endpoint": "/api/auth/login",
+        "body": {
+          "email": "test-admin@example.com",
+          "password": "wrong-password"
+        },
+        "expectedStatus": 401
+      },
+      {
+        "name": "Test Disabled User",
+        "method": "POST",
+        "endpoint": "/api/auth/login",
+        "body": {
+          "email": "test-disabled@example.com",
+          "password": "${TEST_DISABLED_PASSWORD}"
+        },
+        "expectedStatus": 403,
+        "expectedError": "Account is disabled"
+      }
+    ]
+  },
+  "testData": {
+    "posts": [
+      {
+        "id": "post-001",
+        "title": "Test Post by Admin",
+        "authorId": "test-admin-001",
+        "content": "This is a test post created by the admin user.",
+        "status": "published"
+      },
+      {
+        "id": "post-002",
+        "title": "Test Post by User",
+        "authorId": "test-user-001",
+        "content": "This is a test post created by a regular user.",
+        "status": "draft"
+      }
+    ],
+    "settings": [
+      {
+        "key": "site_name",
+        "value": "Test Application",
+        "scope": "global"
+      },
+      {
+        "key": "maintenance_mode",
+        "value": "false",
+        "scope": "global"
+      }
+    ]
+  },
+  "usageRules": {
+    "forMegaPrompt": [
+      "ALWAYS use test accounts from this config, never create new ones",
+      "Reference users by email (test-admin@example.com, test-user@example.com, test-guest@example.com)",
+      "Use password envVars in tests, never hardcode passwords",
+      "Reset database before each test run",
+      "Run auth smoke test to verify system before feature tests"
+    ],
+    "forDevelopers": [
+      "Do not modify this file without updating all dependent tests",
+      "Do not add new test users without team approval",
+      "Do not use real email addresses",
+      "Do not commit password fallbacks to production configs"
+    ],
+    "forCI": [
+      "Set all TEST_*_PASSWORD environment variables",
+      "Run seedCommands.migrateAndSeed before test suite",
+      "Run authSmokeTest before feature tests",
+      "Truncate database after test suite completion"
+    ]
+  },
+  "environmentVariableTemplate": {
+    "TEST_ADMIN_PASSWORD": "TestAdminPass123!",
+    "TEST_USER_PASSWORD": "TestUserPass123!",
+    "TEST_GUEST_PASSWORD": "TestGuestPass123!",
+    "TEST_DISABLED_PASSWORD": "TestDisabledPass123!",
+    "TEST_DATABASE_URL": "postgresql://test:test@localhost:5432/test_db"
+  }
+}
